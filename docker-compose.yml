@@ -1,0 +1,12 @@
+services:
+  photo-sorter:
+    build: .
+    container_name: photo-sorter
+    ports:
+      - "${PORT:-5177}:5177"            # open on your home network: http://<this computer's IP>:5177
+    volumes:
+      - "${PHOTO_DIR:-./data}:/data"     # must contain a "Photos" folder; database and removed photos go here too
+    restart: unless-stopped             # starts again by itself whenever Docker starts
+    environment:
+      EDGE_VOICE: "${EDGE_VOICE:-hi-IN-SwaraNeural}"   # neural voice (needs internet the first time a sentence is spoken)
+      EDGE_RATE: "${EDGE_RATE:--8%}"                    # speaking speed: -20% slower ... +0% normal

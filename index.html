@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Photo Sorter</title>
+<style>
+  :root {
+    --bg: #1a1613; --panel: #262019; --line: #3a322a; --text: #fbf6ef; --muted: #b9ad9f;
+    --keep: #2fb36d; --keep-dark: #1d7a49; --remove: #e0483f; --remove-dark: #9c2a24; --back: #f2b33d;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font-family: "Nirmala UI", "Segoe UI", system-ui, sans-serif; overflow: hidden; -webkit-user-select: none; user-select: none; }
+  body { transition: background .15s; }
+  body.tint-keep { background: #163524; } body.tint-remove { background: #3d1715; }
+  .app { height: 100%; display: flex; flex-direction: column; max-width: 980px; margin: 0 auto; padding: 14px 18px 16px; }
+
+  /* top bar */
+  .top { display: flex; align-items: center; gap: 16px; }
+  .count { font-size: 26px; font-weight: 700; }
+  .count small { display: block; font-size: 15px; font-weight: 500; color: var(--muted); margin-top: 2px; }
+  .voice { margin-left: auto; display: flex; gap: 8px; }
+  .spk { border: 2px solid var(--line); background: var(--panel); color: var(--text); border-radius: 14px; padding: 6px 14px; cursor: pointer;
+    font: 600 15px "Nirmala UI", "Segoe UI", system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; font-size: 24px; line-height: 1.1; }
+  .spk span { font-size: 13px; margin-top: 2px; }
+  .spk.small { opacity: .8; }
+  .finish { border: 0; border-radius: 14px; padding: 12px 18px; background: #3a63d8; color: #fff;
+    font: 650 18px "Nirmala UI", "Segoe UI", system-ui, sans-serif; cursor: pointer; display: flex; align-items: center; gap: 10px; }
+  .finish .badge { background: #fff; color: #2a4cb0; border-radius: 20px; padding: 1px 10px; font-size: 16px; }
+  .finish:disabled { opacity: .4; cursor: default; }
+  .bar { height: 12px; background: var(--line); border-radius: 8px; margin: 12px 0; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--keep); transition: width .3s; border-radius: 8px; }
+
+  /* photo card */
+  .stage { position: relative; flex: 1; min-height: 0; }
+  .card { position: absolute; inset: 0; border-radius: 20px; background: #000; overflow: hidden; border: 6px solid transparent;
+    box-shadow: 0 10px 40px rgba(0,0,0,.5); touch-action: none; cursor: grab; will-change: transform; }
+  .card.back { transform: scale(.95) translateY(12px); filter: brightness(.5); pointer-events: none; }
+  .card img { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; }
+  .label { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(.8); padding: 18px 34px; border-radius: 22px;
+    font-size: 48px; font-weight: 800; letter-spacing: 1px; color: #fff; opacity: 0; display: flex; align-items: center; gap: 14px;
+    box-shadow: 0 8px 30px rgba(0,0,0,.5); pointer-events: none; }
+  .label.keep { background: var(--keep); } .label.remove { background: var(--remove); }
+  .label svg { width: 52px; height: 52px; }
+
+  /* big buttons */
+  .controls { display: grid; grid-template-columns: 1fr .7fr 1fr; gap: 14px; padding-top: 16px; }
+  .big { border: 0; border-radius: 20px; padding: 14px 10px; cursor: pointer; color: #fff; display: flex; flex-direction: column;
+    align-items: center; gap: 4px; font: 700 24px "Nirmala UI", "Segoe UI", system-ui, sans-serif; box-shadow: 0 6px 0 rgba(0,0,0,.35);
+    transition: transform .08s, box-shadow .08s; }
+  .big:active { transform: translateY(4px); box-shadow: 0 2px 0 rgba(0,0,0,.35); }
+  .big:disabled { opacity: .3; cursor: default; transform: none; }
+  .big svg { width: 44px; height: 44px; }
+  .big small { font-size: 14px; font-weight: 500; opacity: .85; }
+  .big.remove { background: var(--remove); } .big.keep { background: var(--keep); }
+  .big.back { background: var(--back); color: #3a2600; }
+  .tip { text-align: center; color: var(--muted); font-size: 15px; margin-top: 12px; }
+
+  /* toast */
+  .toast { position: fixed; left: 50%; top: 22px; transform: translateX(-50%); padding: 10px 22px; border-radius: 30px; font-size: 20px;
+    font-weight: 650; color: #fff; z-index: 20; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+
+  /* review + messages */
+  .page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .page h2 { font-size: 30px; margin: 6px 0 6px; }
+  .page p { font-size: 18px; color: var(--muted); line-height: 1.5; margin: 0 0 12px; }
+  .page p b { color: var(--text); }
+  .grid { flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; align-content: start; padding: 4px; }
+  .thumb { position: relative; aspect-ratio: 1; border-radius: 14px; overflow: hidden; background: #000; cursor: pointer; border: 6px solid var(--remove); }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .thumb .tag { position: absolute; left: 0; right: 0; bottom: 0; padding: 6px; text-align: center; font-weight: 750; font-size: 16px; background: var(--remove); }
+  .thumb.saved { border-color: var(--keep); } .thumb.saved .tag { background: var(--keep); }
+  .thumb.saved img { opacity: .6; }
+  .row { display: flex; gap: 12px; padding-top: 14px; flex-wrap: wrap; }
+  .btn { border: 0; border-radius: 16px; padding: 16px 24px; font: 650 19px "Nirmala UI", "Segoe UI", system-ui, sans-serif; cursor: pointer;
+    background: var(--panel); color: var(--text); border: 2px solid var(--line); }
+  .btn.go { background: var(--keep); border-color: var(--keep); color: #fff; margin-left: auto; }
+  .btn.blue { background: #3a63d8; border-color: #3a63d8; color: #fff; }
+  .center { flex: 1; display: grid; place-items: center; text-align: center; }
+  .center .emoji { font-size: 80px; }
+  .empty { grid-column: 1 / -1; color: var(--muted); font-size: 18px; padding: 30px; text-align: center; }
+
+  .modal { position: fixed; inset: 0; background: rgba(0,0,0,.7); display: grid; place-items: center; padding: 20px; z-index: 30; }
+  .modal .box { background: var(--panel); border: 2px solid var(--line); border-radius: 20px; padding: 26px; max-width: 520px; width: 100%; }
+  .modal h3 { margin: 0 0 12px; font-size: 26px; } .modal p { color: var(--muted); font-size: 18px; line-height: 1.5; margin: 0 0 20px; }
+  .modal .row { justify-content: flex-end; padding: 0; }
+  /* phones */
+  @media (max-width: 560px) {
+    .app { padding: 10px 10px 12px; }
+    .top { flex-wrap: wrap; gap: 8px; }
+    .count { font-size: 21px; flex: 1 1 100%; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+    .count small { font-size: 14px; margin: 0; }
+    .voice { margin-left: 0; }
+    .spk { font-size: 20px; padding: 4px 10px; }
+    .finish { font-size: 16px; padding: 10px 12px; flex: 1; justify-content: center; }
+    .bar { margin: 8px 0; height: 10px; }
+    .controls { gap: 8px; padding-top: 10px; }
+    .big { font-size: 19px; padding: 10px 4px; border-radius: 16px; }
+    .big svg { width: 32px; height: 32px; }
+    .big small { font-size: 11.5px; }
+    .tip { display: none; }
+    .label { font-size: 32px; padding: 12px 22px; }
+    .label svg { width: 36px; height: 36px; }
+    .tut-box .say { font-size: 19px; }
+    .tut-box button { font-size: 17px; padding: 10px 14px; }
+  }
+
+  /* start screen */
+  .start { position: fixed; inset: 0; z-index: 60; background: var(--bg); display: grid; place-items: center; text-align: center; padding: 24px; }
+  .start h1 { font-size: 46px; margin: 0 0 6px; }
+  .start p { font-size: 22px; color: var(--muted); margin: 0 0 8px; }
+  .start .vol { display: inline-block; background: var(--panel); border: 2px solid var(--line); border-radius: 14px; padding: 10px 16px; font-size: 19px; margin: 14px 0 26px; color: var(--text); }
+  .start .go { display: flex; align-items: center; justify-content: center; gap: 14px; width: min(420px, 90vw); margin: 0 auto 14px; border: 0; border-radius: 22px;
+    padding: 22px; font: 750 32px "Nirmala UI", "Segoe UI", system-ui, sans-serif; background: var(--keep); color: #fff; cursor: pointer;
+    box-shadow: 0 7px 0 var(--keep-dark); animation: breathe 1.6s ease-in-out infinite; }
+  .start .go:active { transform: translateY(5px); box-shadow: 0 2px 0 var(--keep-dark); }
+  .start .learn { width: min(420px, 90vw); border: 2px solid var(--line); border-radius: 18px; padding: 16px; background: var(--panel); color: var(--text);
+    font: 650 21px "Nirmala UI", "Segoe UI", system-ui, sans-serif; cursor: pointer; }
+  @keyframes breathe { 50% { transform: scale(1.04); } }
+
+  /* tutorial */
+  .tut-block { position: fixed; inset: 0; z-index: 40; }
+  .spot { position: relative; z-index: 41; opacity: 1 !important; pointer-events: none;
+    box-shadow: 0 0 0 5px #fff, 0 0 0 9999px rgba(0,0,0,.68); animation: spotPulse 1.2s ease-in-out infinite; }
+  #stage.spot { box-shadow: 0 0 0 9999px rgba(0,0,0,.68) !important; animation: none; border-radius: 20px; }
+  @keyframes spotPulse { 50% { box-shadow: 0 0 0 12px rgba(255,255,255,.8), 0 0 0 9999px rgba(0,0,0,.68); } }
+  .tut-dim { position: fixed; inset: 0; z-index: 41; background: rgba(0,0,0,.68); pointer-events: none; }
+  .tut-box { position: fixed; left: 50%; transform: translateX(-50%); z-index: 50; width: min(640px, 94vw); background: #fffaf2; color: #2a1d10;
+    border-radius: 20px; padding: 18px 20px 16px; box-shadow: 0 12px 40px rgba(0,0,0,.6); }
+  .tut-box .say { font-size: 22px; line-height: 1.45; font-weight: 600; margin: 0 0 14px; }
+  .tut-box .dots { display: flex; gap: 6px; margin-bottom: 12px; }
+  .tut-box .dots i { width: 10px; height: 10px; border-radius: 50%; background: #d9cbb8; }
+  .tut-box .dots i.on { background: #3a63d8; }
+  .tut-box .tbtns { display: flex; gap: 10px; }
+  .tut-box button { border: 0; border-radius: 14px; padding: 12px 20px; font: 700 20px "Nirmala UI", "Segoe UI", system-ui, sans-serif; cursor: pointer; }
+  .tut-box .tnext { background: #3a63d8; color: #fff; margin-left: auto; }
+  .tut-box .tskip { background: #eadfce; color: #5a4630; }
+  .hand { position: fixed; z-index: 45; font-size: 64px; pointer-events: none; filter: drop-shadow(0 4px 8px rgba(0,0,0,.6)); transition: transform .8s ease-in-out; }
+
+  .soundHint { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 70; border: 0; border-radius: 30px; padding: 16px 26px;
+    background: var(--back); color: #3a2600; font: 750 21px "Nirmala UI", "Segoe UI", system-ui, sans-serif; box-shadow: 0 8px 30px rgba(0,0,0,.6);
+    animation: hintBreathe 1.4s ease-in-out infinite; cursor: pointer; }
+  @keyframes hintBreathe { 50% { transform: translateX(-50%) scale(1.05); } }
+
+  /* ---------- larger text for easier reading ---------- */
+  .count { font-size: 32px; } .count small { font-size: 19px; }
+  .finish { font-size: 21px; } .finish .badge { font-size: 19px; }
+  .spk { font-size: 28px; } .spk span { font-size: 16px; }
+  .big { font-size: 29px; } .big small { font-size: 17px; } .big svg { width: 50px; height: 50px; }
+  .tip { font-size: 19px; }
+  .toast { font-size: 26px; padding: 12px 26px; }
+  .label { font-size: 56px; }
+  .page h2 { font-size: 36px; } .page p { font-size: 23px; }
+  .thumb .tag { font-size: 20px; padding: 8px; }
+  .btn { font-size: 23px; padding: 18px 26px; }
+  .modal h3 { font-size: 31px; } .modal p { font-size: 23px; }
+  .empty { font-size: 22px; }
+  .tut-box .say { font-size: 27px; } .tut-box button { font-size: 22px; padding: 14px 22px; }
+  .start h1 { font-size: 56px; } .start p { font-size: 28px; } .start .vol { font-size: 23px; }
+  .start .go { font-size: 38px; } .start .learn { font-size: 25px; }
+  .soundHint { font-size: 24px; }
+  @media (max-width: 560px) {
+    .count { font-size: 27px; } .count small { font-size: 18px; }
+    .finish { font-size: 19px; padding: 12px 10px; }
+    .spk { font-size: 24px; } .spk span { font-size: 14px; }
+    .big { font-size: 26px; padding: 14px 4px; line-height: 1.15; } .big small { display: none; } .big svg { width: 40px; height: 40px; }
+    .label { font-size: 38px; }
+    .page h2 { font-size: 30px; } .page p { font-size: 21px; }
+    .grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+    .btn { font-size: 21px; padding: 16px 18px; }
+    .page .row { flex-direction: column-reverse; gap: 10px; }
+    .page .row .btn { width: 100%; margin-left: 0; }
+    .modal h3 { font-size: 27px; } .modal p { font-size: 21px; }
+    .tut-box .say { font-size: 23px; } .tut-box button { font-size: 20px; padding: 12px 16px; }
+    .start h1 { font-size: 48px; } .start p { font-size: 25px; } .start .vol { font-size: 20px; }
+    .start .go { font-size: 34px; } .start .learn { font-size: 22px; }
+    .soundHint { font-size: 21px; width: 92vw; }
+  }
+</style>
+</head>
+<body>
+<div class="app" id="app"><div class="center" style="font-size:26px">फ़ोटो खुल रही हैं…</div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+// All the words on screen are here, so they're easy to change or translate.
+const T = {
+  keep: 'रखें', keepSub: 'दाईं ओर खिसकाएँ →',
+  remove: 'हटाएँ', removeSub: '← बाईं ओर खिसकाएँ',
+  back: 'वापस जाएँ', backSub: 'पिछली गलती सुधारें',
+  photoOf: (n, total) => `कुल ${total} में से फ़ोटो ${n}`,
+  leftToday: n => `${n} फ़ोटो अभी बाकी ${n === 1 ? 'है' : 'हैं'}`,
+  finish: 'आज का काम पूरा करें',
+  kept: 'रख ली ✓', removed: 'हटाई जाएगी ✗', undone: 'वापस आ गए ↶',
+  tip: 'फ़ोटो को दाईं ओर खींचें तो रखी जाएगी, बाईं ओर खींचें तो हटाई जाएगी। गलती हो गई? पीला "वापस जाएँ" बटन दबाएँ।',
+  reviewTitle: 'पूरा करने से पहले एक बार देख लें',
+  reviewText: n => n
+    ? `आपने <b>${n} फ़ोटो</b> हटाने के लिए चुनी ${n === 1 ? 'है' : 'हैं'}। अगर कोई फ़ोटो रखनी है, तो <b>उस फ़ोटो पर दबाएँ</b>।`
+    : `आपने कोई फ़ोटो हटाने के लिए नहीं चुनी। पूरा करने पर बस आपका काम सेव हो जाएगा।`,
+  keepSorting: 'छाँटना जारी रखें',
+  finishYes: 'हाँ, आज का काम पूरा करें',
+  confirmTitle: 'आज का काम पूरा करें?',
+  confirmText: n => `${n} फ़ोटो <b>"Removed Photos"</b> फ़ोल्डर में चली ${n === 1 ? 'जाएगी' : 'जाएँगी'}। कुछ भी मिटाया नहीं जाएगा। मन बदल जाए तो <b>"काम वापस लें"</b> बटन दबाकर इन्हें वापस ला सकते हैं।`,
+  cancel: 'रद्द करें', ok: 'पूरा करें',
+  finishedTitle: 'आज का काम सेव हो गया 🎉',
+  finishedText: (r, k) => `${r} फ़ोटो "Removed Photos" में भेजी गईं, ${k} फ़ोटो रखी गईं।`,
+  undoFinish: 'काम वापस लें', undoFinishTitle: 'पिछली बार का पूरा किया काम वापस लें?',
+  undoFinishText: r => `पिछली बार हटाई गई ${r} फ़ोटो वापस आ जाएँगी, और आप उन्हें फिर से देख सकते हैं।`,
+  allDone: 'सारी फ़ोटो छँट गईं!', allDoneText: 'अब छाँटने के लिए कुछ नहीं बचा।',
+  stillToCheck: n => `आखिरी ${n} फ़ोटो सेव करने के लिए "आज का काम पूरा करें" दबाएँ।`,
+  loading: 'फ़ोटो खुल रही हैं…',
+  saveError: 'यह फ़ोटो सेव नहीं हो पाई। कृपया दोबारा कोशिश करें।',
+  genericError: 'कुछ गड़बड़ हो गई। कोई फ़ोटो खोई नहीं है।',
+  moveFailed: n => `${n} फ़ोटो हटाई नहीं जा सकीं, वे अभी भी बाकी हैं।`,
+  restoreFailed: n => `${n} फ़ोटो वापस नहीं आ सकीं:`,
+  openError: 'फ़ोटो नहीं खुल पाईं।<br>क्या काली "Photo Sorter" विंडो अभी भी खुली है?',
+  listen: 'सुनें', voiceOn: 'आवाज़ चालू', voiceOff: 'आवाज़ बंद',
+  welcome: 'नमस्ते! हर फ़ोटो देखिए। रखनी है तो हरा बटन दबाइए, हटानी है तो लाल बटन दबाइए। गलती हो जाए तो पीला वापस जाएँ बटन दबाइए। काम खत्म हो जाए तो ऊपर नीला, आज का काम पूरा करें, बटन दबाइए।',
+  noVoice: 'हिंदी आवाज़ नहीं मिली। इंटरनेट चालू करके पेज फिर से खोलें (Edge या Chrome में)।',
+  tapForSound: 'आवाज़ नहीं आ रही? यहाँ दबाएँ',
+  startHello: 'नमस्ते! 🙏',
+  startText: 'फ़ोटो छाँटने के लिए तैयार?',
+  startVolume: '🔊 फ़ोन की आवाज़ (volume) बढ़ा लें',
+  startBtn: 'शुरू करें',
+  learnBtn: 'कैसे करना है — सीखें',
+  greetBack: n => `नमस्ते! अभी ${n} फ़ोटो बाकी हैं। चलिए शुरू करते हैं।`,
+  next: 'आगे', skip: 'छोड़ें', gotIt: 'समझ गए, शुरू करें',
+  tutorial: [
+    { el: null,        text: 'नमस्ते! मैं आपको बताती हूँ कि फ़ोटो कैसे छाँटनी हैं। यह बहुत आसान है।' },
+    { el: '#stage',    text: 'यहाँ एक-एक करके फ़ोटो दिखेगी। हर फ़ोटो के लिए आपको बस तय करना है, रखनी है या हटानी है।' },
+    { el: '#bKeep',    demo: 1,  text: 'फ़ोटो रखनी है, तो उसे उँगली से दाईं ओर खिसकाइए। या नीचे हरा, रखें, बटन दबाइए।' },
+    { el: '#bRemove',  demo: -1, text: 'फ़ोटो हटानी है, तो उसे बाईं ओर खिसकाइए। या लाल, हटाएँ, बटन दबाइए।' },
+    { el: '#bBack',    text: 'गलती हो जाए, तो घबराइए नहीं। पीला, वापस जाएँ, बटन दबाइए। पिछली फ़ोटो फिर से आ जाएगी।' },
+    { el: '#bFinish',  text: 'दिन के आखिर में, ऊपर नीला, आज का काम पूरा करें, बटन दबाइए। उससे पहले कोई फ़ोटो नहीं हटेगी। और हटाई गई फ़ोटो बाद में वापस भी लाई जा सकती हैं।' },
+    { el: '#bListen',  text: 'यह सब दोबारा सुनना हो, तो ऊपर, सुनें, बटन दबाइए। चलिए, अब शुरू करते हैं!' },
+  ],
+};
+
+// ---------- Hindi voice (uses the browser's built-in speech) ----------
+let voiceOn = localStorage.getItem('photoSorterVoice') !== 'off';
+let hiVoice = null;
+function pickVoice() {
+  const vs = window.speechSynthesis ? speechSynthesis.getVoices() : [];
+  const hi = vs.filter(v => /^hi/i.test(v.lang));
+  hiVoice = hi.find(v => /Natural|Online|Google/i.test(v.name)) || hi[0] || null;
+}
+if (window.speechSynthesis) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+// The server (Docker) has its own offline Hindi voice, so phones without a Hindi voice can hear it too.
+let serverTts = false;
+const player = new Audio();
+const cleanText = text => String(text).replace(/<br>/g, '। ').replace(/<[^>]+>/g, '').replace(/[✓✗↶🎉→←"…]/g, ' ').replace(/\s+/g, ' ').trim();
+const ttsUrl = text => '/tts?t=' + encodeURIComponent(cleanText(text));
+fetch('/api/config').then(r => r.json()).then(c => {
+  serverTts = !!c.tts;
+  // warm up the phrases used on every swipe so they play instantly
+  // the server saves each sentence once, so preload every fixed phrase (one at a time) in the background
+  if (serverTts) (async () => {
+    const phrases = [...T.tutorial.map(s => s.text), T.kept, T.removed, T.undone, T.voiceOn,
+      T.reviewTitle, T.confirmTitle, T.undoFinishTitle, T.finishedTitle, T.allDone, T.allDoneText];
+    for (const t of phrases) { try { await fetch(ttsUrl(t)); } catch {} }
+  })();
+}).catch(() => {});
+// Phones only allow sound after a tap. The start screen's button is that tap.
+const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
+function unlockAudio() {
+  if (!player.src) { player.src = SILENT; player.play().catch(() => {}); }
+  if (window.speechSynthesis) speechSynthesis.resume();
+}
+document.addEventListener('pointerdown', unlockAudio, { once: true });
+
+// say() returns a promise that resolves when the sentence has finished (or was cut off by the next one)
+let finishSpeech = null, lastSaid = '';
+function say(text) {
+  if (finishSpeech) { const f = finishSpeech; finishSpeech = null; f(); }
+  return new Promise(resolve => {
+    if (!voiceOn) return resolve();
+    lastSaid = text;
+    const done = () => { if (finishSpeech === done) finishSpeech = null; resolve(); };
+    finishSpeech = done;
+    if (serverTts) {
+      if (window.speechSynthesis) speechSynthesis.cancel();
+      player.onended = done; player.onerror = done;
+      player.pause(); player.src = ttsUrl(text);
+      player.play().then(hideSoundHint).catch(err => { if (err && err.name === 'NotAllowedError') showSoundHint(); done(); });
+      return;
+    }
+    if (!window.speechSynthesis || !hiVoice) return done();
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(cleanText(text));
+    u.voice = hiVoice; u.lang = hiVoice.lang; u.rate = 0.9;
+    u.onend = done; u.onerror = done;
+    speechSynthesis.speak(u);
+  });
+}
+function stopSpeech() {
+  player.pause();
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  if (finishSpeech) { const f = finishSpeech; finishSpeech = null; f(); }
+}
+// If the phone blocked the sound, show a big "tap for sound" bar
+function showSoundHint() {
+  if ($('#soundHint')) return;
+  const b = document.createElement('button');
+  b.id = 'soundHint'; b.className = 'soundHint';
+  b.innerHTML = '🔇 ' + T.tapForSound;
+  b.onclick = () => { b.remove(); player.src = ''; unlockAudio(); say(lastSaid || T.voiceOn); };
+  document.body.appendChild(b);
+}
+function hideSoundHint() { const b = $('#soundHint'); if (b) b.remove(); }
+function voiceButtons() {
+  return `<button class="spk" id="bListen" title="${T.listen}">🔊<span>${T.listen}</span></button>
+    <button class="spk small" id="bVoice">${voiceOn ? '🔔' : '🔕'}<span>${voiceOn ? T.voiceOn : T.voiceOff}</span></button>`;
+}
+function wireVoiceButtons() {
+  const l = $('#bListen'), v = $('#bVoice');
+  if (l) l.onclick = () => {
+    if (!voiceOn) { voiceOn = true; localStorage.setItem('photoSorterVoice', 'on'); v.innerHTML = `🔔<span>${T.voiceOn}</span>`; }
+    runTutorial();
+  };
+  if (v) v.onclick = () => {
+    voiceOn = !voiceOn; localStorage.setItem('photoSorterVoice', voiceOn ? 'on' : 'off');
+    v.innerHTML = `${voiceOn ? '🔔' : '🔕'}<span>${voiceOn ? T.voiceOn : T.voiceOff}</span>`;
+    if (!voiceOn) stopSpeech(); else say(T.voiceOn);
+  };
+}
+
+// ---------- start screen ----------
+// Every visit starts here: the big button is the tap phones need before they allow sound.
+function showStart() {
+  const firstTime = !localStorage.getItem('photoSorterTutorialSeen');
+  const el = document.createElement('div');
+  el.className = 'start';
+  el.innerHTML = `<div>
+    <h1>${T.startHello}</h1>
+    <p>${T.startText}</p>
+    <div class="vol">${T.startVolume}</div>
+    <button class="go" id="bStart">▶ ${T.startBtn}</button>
+    ${firstTime ? '' : `<button class="learn" id="bLearn">❓ ${T.learnBtn}</button>`}
+  </div>`;
+  document.body.appendChild(el);
+  $('#bStart').onclick = () => {
+    unlockAudio(); el.remove();
+    if (firstTime) runTutorial();
+    else if (S && S.unsorted.length) say(T.greetBack(S.unsorted.length));
+  };
+  if ($('#bLearn')) $('#bLearn').onclick = () => { unlockAudio(); el.remove(); runTutorial(); };
+}
+
+// ---------- tutorial ----------
+// Highlights each real button in turn, speaks what it does, and shows a hand swiping the photo.
+let tutorialOn = false, tutorialRun = 0;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function runTutorial() {
+  if (screen !== 'sort') { screen = 'sort'; render(); }
+  stopSpeech();
+  const run = ++tutorialRun;
+  tutorialOn = true;
+  const blocker = document.createElement('div'); blocker.className = 'tut-block';
+  const box = document.createElement('div'); box.className = 'tut-box';
+  document.body.append(blocker, box);
+  let advance;
+  const steps = T.tutorial;
+  for (let i = 0; i < steps.length && run === tutorialRun; i++) {
+    const st = steps[i];
+    const target = st.el && $(st.el);
+    let dim = null;
+    if (target) target.classList.add('spot');
+    else { dim = document.createElement('div'); dim.className = 'tut-dim'; document.body.appendChild(dim); }
+    // put the text box where it doesn't cover the highlighted thing
+    const r = target ? target.getBoundingClientRect() : null;
+    const below = r && r.top + r.height / 2 < innerHeight / 2;
+    box.style.top = below ? '' : '16px';
+    box.style.bottom = below ? '16px' : '';
+    if (target && st.el === '#stage') { box.style.top = ''; box.style.bottom = '16px'; }
+    const last = i === steps.length - 1;
+    box.innerHTML = `<div class="dots">${steps.map((_, k) => `<i class="${k <= i ? 'on' : ''}"></i>`).join('')}</div>
+      <p class="say">${st.text}</p>
+      <div class="tbtns">${last ? '' : `<button class="tskip">✕ ${T.skip}</button>`}
+        <button class="tnext">${last ? '✓ ' + T.gotIt : T.next + ' →'}</button></div>`;
+    const clicked = new Promise(res => { advance = res; });
+    box.querySelector('.tnext').onclick = () => advance('next');
+    const sk = box.querySelector('.tskip'); if (sk) sk.onclick = () => advance('skip');
+    const stopDemo = st.demo ? swipeDemo(st.demo) : () => {};
+    // wait for the voice to finish (at least long enough to read), or for a button press
+    const spoken = Promise.all([say(st.text), sleep(Math.max(2500, st.text.length * 55))]).then(() => sleep(700)).then(() => 'auto');
+    const result = await Promise.race([clicked, last ? clicked : spoken]);
+    stopDemo();
+    if (target) target.classList.remove('spot');
+    if (dim) dim.remove();
+    if (result === 'skip') { stopSpeech(); break; }
+    if (result === 'next') stopSpeech();
+  }
+  blocker.remove(); box.remove();
+  if (run === tutorialRun) { tutorialOn = false; localStorage.setItem('photoSorterTutorialSeen', '1'); }
+}
+
+// shows a hand dragging the photo to one side and back, again and again
+function swipeDemo(dir) {
+  const card = $('#stage .card:not(.back)');
+  if (!card) return () => {};
+  const rect = card.getBoundingClientRect();
+  const hand = document.createElement('div');
+  hand.className = 'hand'; hand.textContent = '👆';
+  hand.style.left = (rect.left + rect.width / 2 - 32) + 'px';
+  hand.style.top = (rect.top + rect.height / 2) + 'px';
+  document.body.appendChild(hand);
+  card.style.zIndex = 42; card.style.position = 'absolute';
+  let alive = true;
+  (async () => {
+    while (alive) {
+      card.style.transition = 'transform .8s ease-in-out, border-color .8s';
+      setDrag(card, dir * Math.min(170, rect.width * .35), 0);
+      hand.style.transform = `translateX(${dir * Math.min(170, rect.width * .35)}px)`;
+      await sleep(1300); if (!alive) break;
+      setDrag(card, 0, 0); hand.style.transform = 'translateX(0)';
+      await sleep(1000);
+    }
+  })();
+  return () => {
+    alive = false; hand.remove();
+    card.style.transition = 'transform .3s'; setDrag(card, 0, 0); card.style.zIndex = '';
+    document.body.className = '';
+  };
+}
+
+const $ = (s, el = document) => el.querySelector(s);
+const ICON = {
+  x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5l5 5L20 6.5"/></svg>',
+  undo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/></svg>',
+};
+const imgUrl = p => '/img?p=' + encodeURIComponent(p);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+let S = null, busy = false, screen = 'sort';
+
+async function api(name, body) {
+  const r = await fetch('/api/' + name, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error);
+  return j;
+}
+async function refresh() { S = await fetch('/api/state').then(r => r.json()); }
+
+let toastTimer;
+function toast(text, color) {
+  const t = $('#toast'); t.textContent = text; t.style.background = color; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 900);
+}
+
+function render() {
+  document.body.className = '';
+  if (screen === 'review') return renderReview();
+  const sortedSoFar = S.total - S.unsorted.length;
+  if (!S.unsorted.length) return renderAllDone();
+  const p = S.unsorted[0];
+  $('#app').innerHTML = `
+    <div class="top">
+      <div class="count">${T.photoOf(sortedSoFar + 1, S.total)}<small>${T.leftToday(S.unsorted.length)}</small></div>
+      <div class="voice">${voiceButtons()}</div>
+      <button class="finish" id="bFinish" ${S.pending.length || S.lastFinish ? '' : 'disabled'}>${T.finish}${S.pending.length ? `<span class="badge">${S.pending.length}</span>` : ''}</button>
+    </div>
+    <div class="bar"><i style="width:${sortedSoFar / S.total * 100}%"></i></div>
+    <div class="stage" id="stage"></div>
+    <div class="controls">
+      <button class="big remove" id="bRemove">${ICON.x}${T.remove}<small>${T.removeSub}</small></button>
+      <button class="big back" id="bBack" ${S.pending.length ? '' : 'disabled'}>${ICON.undo}${T.back}<small>${T.backSub}</small></button>
+      <button class="big keep" id="bKeep">${ICON.check}${T.keep}<small>${T.keepSub}</small></button>
+    </div>
+    <div class="tip">${T.tip}</div>`;
+  const stage = $('#stage');
+  if (S.unsorted[1]) stage.appendChild(makeCard(S.unsorted[1], true));
+  const card = makeCard(p, false);
+  stage.appendChild(card);
+  attachDrag(card);
+  for (let k = 2; k <= 4; k++) if (S.unsorted[k]) new Image().src = imgUrl(S.unsorted[k]);
+  $('#bRemove').onclick = () => decide('remove');
+  $('#bKeep').onclick = () => decide('keep');
+  $('#bBack').onclick = goBack;
+  $('#bFinish').onclick = () => { screen = 'review'; render(); };
+  wireVoiceButtons();
+  return card;
+}
+
+function makeCard(p, back) {
+  const el = document.createElement('div');
+  el.className = 'card' + (back ? ' back' : '');
+  el.innerHTML = `<img src="${imgUrl(p)}" alt="" draggable="false">
+    <div class="label keep">${ICON.check}${T.keep}</div><div class="label remove">${ICON.x}${T.remove}</div>`;
+  return el;
+}
+
+function setDrag(card, dx, dy) {
+  card.style.transform = `translate(${dx}px, ${dy * .25}px) rotate(${dx / 22}deg)`;
+  const t = Math.min(Math.abs(dx) / 120, 1);
+  const k = $('.label.keep', card), r = $('.label.remove', card);
+  k.style.opacity = dx > 0 ? t : 0; r.style.opacity = dx < 0 ? t : 0;
+  k.style.transform = r.style.transform = `translate(-50%, -50%) scale(${.8 + .2 * t})`;
+  card.style.borderColor = Math.abs(dx) < 15 ? 'transparent' : dx > 0 ? `rgba(47,179,109,${t})` : `rgba(224,72,63,${t})`;
+  document.body.className = Math.abs(dx) > 40 ? (dx > 0 ? 'tint-keep' : 'tint-remove') : '';
+}
+
+function attachDrag(card) {
+  let sx = 0, sy = 0, dx = 0, dy = 0, down = false;
+  card.addEventListener('pointerdown', e => {
+    if (busy) return;
+    down = true; sx = e.clientX; sy = e.clientY; dx = dy = 0;
+    card.setPointerCapture(e.pointerId); card.style.transition = 'none';
+  });
+  card.addEventListener('pointermove', e => { if (down) { dx = e.clientX - sx; dy = e.clientY - sy; setDrag(card, dx, dy); } });
+  const end = () => {
+    if (!down) return; down = false;
+    const limit = Math.min(130, card.offsetWidth * .22);
+    if (dx > limit) decide('keep', dy);
+    else if (dx < -limit) decide('remove', dy);
+    else { card.style.transition = 'transform .25s, border-color .25s'; setDrag(card, 0, 0); document.body.className = ''; }
+  };
+  card.addEventListener('pointerup', end);
+  card.addEventListener('pointercancel', end);
+}
+
+async function decide(d, dy = 0) {
+  if (busy || tutorialOn || screen !== 'sort' || !S.unsorted.length) return;
+  busy = true;
+  const p = S.unsorted[0];
+  const card = $('#stage .card:not(.back)');
+  const dir = d === 'keep' ? 1 : -1;
+  setDrag(card, dir * 140, dy);
+  requestAnimationFrame(() => { card.style.transition = 'transform .32s ease-in'; setDrag(card, dir * (innerWidth + 300), dy * 2); });
+  const back = $('#stage .card.back');
+  if (back) { back.style.transition = 'transform .3s, filter .3s'; back.style.transform = 'none'; back.style.filter = 'none'; }
+  toast(d === 'keep' ? T.kept : T.removed, d === 'keep' ? 'var(--keep)' : 'var(--remove)');
+  say(d === 'keep' ? T.kept : T.removed);
+  try {
+    await Promise.all([api('decide', { p, d }), new Promise(r => setTimeout(r, 300))]);
+    S.unsorted.shift(); S.pending.push({ p, d });
+  } catch (e) { alert(T.saveError + '\n' + e.message); await refresh(); }
+  busy = false; render();
+}
+
+async function goBack() {
+  if (busy || tutorialOn || !S.pending.length) return;
+  busy = true;
+  try {
+    const { p } = await api('undo');
+    const last = S.pending.pop();
+    S.unsorted.unshift(p);
+    toast(T.undone, 'var(--back)');
+    say(T.undone);
+    screen = 'sort';
+    const card = render();
+    const dir = last && last.d === 'keep' ? 1 : -1;
+    card.style.transition = 'none'; setDrag(card, dir * innerWidth, 0); document.body.className = '';
+    requestAnimationFrame(() => requestAnimationFrame(() => { card.style.transition = 'transform .32s ease-out'; setDrag(card, 0, 0); document.body.className = ''; }));
+    setTimeout(() => { busy = false; }, 330);
+  } catch (e) { busy = false; await refresh(); render(); }
+}
+
+function renderReview(silent) {
+  const removes = S.pending.filter(x => x.d === 'remove').length;
+  if (!silent) say(T.reviewTitle + '। ' + T.reviewText(removes));
+  const toRemove = S.pending.filter(x => x.d === 'remove' || x.wasRemove);
+  $('#app').innerHTML = `
+    <div class="page">
+      <h2>${T.reviewTitle}</h2>
+      <p>${T.reviewText(removes)}</p>
+      <div class="grid" id="grid">${S.pending.length ? '' : `<div class="empty">${S.lastFinish ? '' : T.reviewText(0)}</div>`}</div>
+      <div class="row">
+        <button class="btn" id="bSort">← ${T.keepSorting}</button>
+        ${S.lastFinish ? `<button class="btn" id="bUndoFinish">${T.undoFinish}</button>` : ''}
+        <button class="btn go" id="bGo" ${S.pending.length ? '' : 'disabled style="opacity:.4"'}>${T.finishYes}</button>
+      </div>
+    </div>`;
+  const grid = $('#grid');
+  for (const x of toRemove) {
+    x.wasRemove = true;
+    const t = document.createElement('div');
+    t.className = 'thumb' + (x.d === 'keep' ? ' saved' : '');
+    t.innerHTML = `<img loading="lazy" src="${imgUrl(x.p)}" alt=""><div class="tag">${x.d === 'keep' ? '✓ ' + T.keep : '✗ ' + T.remove}</div>`;
+    t.onclick = async () => {
+      await api('toggle', { p: x.p });
+      x.d = x.d === 'keep' ? 'remove' : 'keep';
+      say(x.d === 'keep' ? T.kept : T.removed);
+      const s = grid.scrollTop; renderReview(true); $('#grid').scrollTop = s;
+    };
+    grid.appendChild(t);
+  }
+  $('#bSort').onclick = () => { screen = 'sort'; render(); };
+  $('#bGo').onclick = () => {
+    const n = S.pending.filter(x => x.d === 'remove').length;
+    modal(T.confirmTitle, T.confirmText(n), T.ok, doFinish);
+  };
+  if ($('#bUndoFinish')) $('#bUndoFinish').onclick = askUndoFinish;
+}
+
+async function doFinish() {
+  const r = await api('finish');
+  await refresh();
+  screen = 'sort';
+  const fails = r.failed.length ? `<p style="color:var(--remove)">${T.moveFailed(r.failed.length)}</p>` : '';
+  $('#app').innerHTML = `<div class="center"><div>
+    <div class="emoji">✅</div><h2 style="font-size:38px">${T.finishedTitle}</h2>
+    <p style="font-size:24px;color:var(--muted)">${T.finishedText(r.removed, r.kept)}</p>${fails}
+    <div class="row" style="justify-content:center">
+      <button class="btn" id="bUndoFinish">${T.undoFinish}</button>
+      ${S.unsorted.length ? `<button class="btn blue" id="bSort">${T.keepSorting} →</button>` : ''}
+    </div></div></div>`;
+  $('#bUndoFinish').onclick = askUndoFinish;
+  if ($('#bSort')) $('#bSort').onclick = render;
+  say(T.finishedTitle + '। ' + T.finishedText(r.removed, r.kept));
+}
+
+function askUndoFinish() {
+  modal(T.undoFinishTitle, T.undoFinishText(S.lastFinish ? S.lastFinish.removed : 0), T.undoFinish, async () => {
+    const r = await api('undoFinish');
+    if (r.failed.length) alert(T.restoreFailed(r.failed.length) + '\n' + r.failed.map(f => f.p + ': ' + f.error).join('\n'));
+    await refresh(); screen = 'review'; render();
+  });
+}
+
+function renderAllDone() {
+  $('#app').innerHTML = `<div class="center"><div>
+    <div class="emoji">🎉</div><h2 style="font-size:38px">${T.allDone}</h2>
+    <p style="font-size:24px;color:var(--muted)">${S.pending.length ? T.stillToCheck(S.pending.length) : T.allDoneText}</p>
+    <div class="row" style="justify-content:center">
+      ${S.pending.length ? `<button class="btn" id="bBack">↶ ${T.back}</button><button class="btn go" style="margin-left:0" id="bFin">${T.finish}</button>` : ''}
+      ${!S.pending.length && S.lastFinish ? `<button class="btn" id="bUndoFinish">${T.undoFinish}</button>` : ''}
+    </div></div></div>`;
+  if ($('#bBack')) $('#bBack').onclick = goBack;
+  if ($('#bFin')) $('#bFin').onclick = () => { screen = 'review'; render(); };
+  if ($('#bUndoFinish')) $('#bUndoFinish').onclick = askUndoFinish;
+  say(T.allDone + '। ' + (S.pending.length ? T.stillToCheck(S.pending.length) : T.allDoneText));
+}
+
+function modal(title, html, okText, onOk) {
+  const m = document.createElement('div');
+  m.className = 'modal';
+  m.innerHTML = `<div class="box"><h3>${title}</h3><p>${html}</p><div class="row">
+    <button class="btn" data-x>${T.cancel}</button><button class="btn go" data-ok>${okText}</button></div></div>`;
+  document.body.appendChild(m);
+  say(title + '। ' + html);
+  m.querySelector('[data-x]').onclick = () => m.remove();
+  m.querySelector('[data-ok]').onclick = async () => {
+    m.remove();
+    try { await onOk(); } catch (e) { alert(T.genericError + '\n' + e.message); await refresh(); render(); }
+  };
+}
+
+document.addEventListener('keydown', e => {
+  if (document.querySelector('.modal') || document.querySelector('.start') || tutorialOn || screen !== 'sort') return;
+  if (e.key === 'ArrowRight') decide('keep');
+  else if (e.key === 'ArrowLeft') decide('remove');
+  else if (e.key === 'Backspace' || (e.key.toLowerCase() === 'z' && e.ctrlKey)) { e.preventDefault(); goBack(); }
+});
+
+refresh().then(() => { render(); showStart(); }).catch(e => { $('#app').innerHTML = `<div class="center" style="font-size:24px">${T.openError}<br><small>${esc(e.message)}</small></div>`; });
+</script>
+</body>
+</html>

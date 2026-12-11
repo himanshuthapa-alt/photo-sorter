@@ -1,0 +1,30 @@
+# Your own settings (paths on your computer)
+.env
+
+# Photos and everything generated from them: never commit these
+data/
+Photos/
+Removed Photos/
+sort-database.json
+sort-database.json.tmp
+database backups/
+.voice-cache/
+*.jpg
+*.jpeg
+*.JPG
+*.JPEG
+*.heic
+*.HEIC
+*.mp3
+*.wav
+
+# ...except the demo screenshots in the README (made from generated demo pictures)
+!docs/screenshots/*
+
+# Editor / OS clutter
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+node_modules/
+__pycache__/
