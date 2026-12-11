@@ -41,7 +41,7 @@ You need [Docker](https://www.docker.com/products/docker-desktop/) (Docker Deskt
    ```
 2. **Get the app and point it at that folder.**
    ```sh
-   git clone https://github.com/<your-username>/photo-sorter.git
+   git clone https://github.com/himanshuthapa-alt/photo-sorter.git
    cd photo-sorter
    cp .env.example .env        # Windows PowerShell: copy .env.example .env
    ```
